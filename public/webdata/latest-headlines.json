@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-02",
+  "checked": "2026-12-03",
   "items": [
     {
       "id": "population",
@@ -81,20 +81,20 @@
     {
       "id": "industrial_production",
       "label": "Industrial production",
-      "value": 12.4,
+      "value": 18.6,
       "prefix": "+",
       "unit": "% year on year",
-      "period": "January–October 2026",
+      "period": "November 2026",
       "basis": "Growth in the Index of Industrial Production.",
-      "source_url": "https://www.nso.gov.vn/en/data-and-statistics/2026/11/report-socio-economic-performance-in-october-and-10-months-of-2026/"
+      "source_url": "https://www.nso.gov.vn/en/homepage/"
     },
     {
       "id": "retail_sales",
       "label": "Retail sales",
-      "value": 14.7,
+      "value": 16.7,
       "prefix": "+",
       "unit": "% year on year",
-      "period": "October 2026",
+      "period": "November 2026",
       "basis": "Goods and consumer services, at current prices.",
       "source_url": "https://www.nso.gov.vn/en/homepage/"
     }
