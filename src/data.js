@@ -11,6 +11,16 @@ export function ranked(rows){return rows.filter(r=>r[2]!=null).slice().sort((a,b
 export function csvText(headers,rows){const q=v=>'"'+String(v??'').replaceAll('"','""')+'"';return '\uFEFF'+[headers,...rows].map(r=>r.map(q).join(',')).join('\r\n')}
 export function downloadCSV(name,headers,rows){const blob=new Blob([csvText(headers,rows)],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 export function mapCode(code){return code==='VN_SRC_HUE'?'VN_SRC_THUATHIENHUE':code}
-export function mapAllowed(year){return /^\d{4}$/.test(year)&&Number(year)>=2009&&Number(year)<=2024}
+export function mapAllowed(year,rows=[],features=null){
+ if(!/^\d{4}$/.test(year)||Number(year)<2009)return false;
+ if(Number(year)<=2024)return true;
+ if(year!=='2025')return false;
+ // A full, unique match includes the retired provinces, distinguishing this
+ // source geography from the new 34-province geography with overlapping names.
+ const codes=new Set((features?.features||[]).map(f=>f.properties.code));
+ const current=rows.filter(r=>r[1]===year);
+ const rowCodes=current.map(r=>mapCode(r[0]));
+ return codes.size===63&&current.length===63&&new Set(rowCodes).size===63&&rowCodes.every(code=>codes.has(code));
+}
 export function route(){let [path,query='']=location.hash.slice(1).split('?');return {path:path||'/',params:new URLSearchParams(query)}}
 export function go(path,params={}){const q=new URLSearchParams(Object.entries(params).filter(([,v])=>v!=null&&v!==''));location.hash=path+(q.size?'?'+q:'')}

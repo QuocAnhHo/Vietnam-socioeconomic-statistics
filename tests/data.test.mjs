@@ -20,6 +20,22 @@ test('historical geography limits prevent current map implication',()=>{
  assert.equal(mapAllowed('2008'),false);assert.equal(mapAllowed('2025'),false);
  assert.equal(mapAllowed('Prel. 20204'),false);assert.equal(mapCode('VN_SRC_HUE'),'VN_SRC_THUATHIENHUE');
 });
+
+test('2025 maps require a complete unique match to the former 63 provinces',()=>{
+ const map=read('provinces.geojson');
+ const rows=periodRows(read('series/e0201_1deb527311.json'),'2025');
+ assert.equal(mapAllowed('2025',rows,map),true);
+ // Hue is a display alias for the same historical polygon.
+ const hueRows=rows.map(r=>r[0]==='VN_SRC_THUATHIENHUE'?['VN_SRC_HUE',...r.slice(1)]:r);
+ assert.equal(mapAllowed('2025',hueRows,map),true);
+ assert.equal(mapAllowed('2025',rows.slice(0,34),map),false);
+ assert.equal(mapAllowed('2025',rows.slice(1),map),false);
+ assert.equal(mapAllowed('2025',[...rows.slice(1),rows[1]],map),false);
+ assert.equal(mapAllowed('2025',rows.map((r,i)=>i===0?['UNKNOWN',...r.slice(1)]:r),map),false);
+ assert.equal(mapAllowed('2025',rows,null),false);
+ assert.equal(mapAllowed('2026',rows.map(r=>[r[0],'2026',...r.slice(2)]),map),false);
+ assert.equal(mapAllowed('2025',rows.map(r=>[r[0],r[1],null,...r.slice(3)]),map),true);
+});
 test('all catalogue series exist and observation totals reconcile',()=>{
  const c=read('catalogue.json');assert.equal(c.indicators.length,364);assert.equal(new Set(c.indicators.map(i=>i.section)).size,13);
  assert.ok(!c.indicators.some(i=>['E0637','E0638'].includes(i.source_id)),'Longan fruit must not be classified as Long An province');
