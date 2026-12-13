@@ -45,3 +45,5 @@
 .map-zoom-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .province-map{overflow:hidden}.map-hover{pointer-events:none}
 @media(max-width:580px){.map-zoom-controls{right:0;bottom:12px}}
+
+.brand .brand-flag{display:block;width:28px;height:auto;flex-shrink:0}.brand{gap:10px}
