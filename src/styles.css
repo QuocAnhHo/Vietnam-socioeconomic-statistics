@@ -50,3 +50,5 @@
 @media(max-width:1100px){.brand .brand-flag{height:calc(1.2em + 15.6px)}}
 @media(max-width:850px){.brand .brand-flag{height:calc(1.2em + 16.8px)}}
 @media(max-width:580px){.brand .brand-flag{height:calc(1.2em + 15.6px)}}
+
+.footer-notice p{font-size:12px;line-height:1.7;color:var(--muted);margin:0 0 20px}.footer-notice a,.data-disclaimer a{text-decoration:underline;text-underline-offset:3px}.data-disclaimer{padding:24px;background:var(--pale);border-left:3px solid var(--teal);margin:28px 0 36px}.data-disclaimer h3{font-size:17px;margin:24px 0 10px}.data-disclaimer p:last-child{margin-bottom:0}@media(max-width:580px){.data-disclaimer{padding:18px}}
