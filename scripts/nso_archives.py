@@ -1,5 +1,6 @@
 """Shared, validated archive reader for the daily and monthly NSO jobs."""
 from datetime import date
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from html.parser import HTMLParser
 import re
 import time
@@ -8,6 +9,23 @@ from urllib.parse import parse_qs, urljoin, urlparse
 
 class ArchiveUnavailable(ValueError):
     pass
+
+
+def collect_release_details(items, make_detail):
+    """Only complete new releases can enter the download catalogue.
+
+    Failed releases are not marked collected, so later monthly runs retry them.
+    """
+    details, failures = [], []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(make_detail, item): item for item in items}
+        for future in as_completed(futures):
+            item = futures[future]
+            try:
+                details.append(future.result())
+            except Exception as exc:
+                failures.append(f"Skipped incomplete release {item['url']}: {exc}")
+    return details, failures
 
 
 class ArchiveParser(HTMLParser):

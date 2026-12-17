@@ -4,7 +4,6 @@ This script is self-contained so it can run from GitHub Actions. It fetches only
 spreadsheet attachments linked by release pages; PDFs and report prose are not
 converted into data.
 """
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import csv
 import datetime
@@ -24,9 +23,9 @@ import xlrd
 from python_calamine import CalamineWorkbook
 
 if __package__:
-    from .nso_archives import read_archive
+    from .nso_archives import read_archive, collect_release_details
 else:
-    from nso_archives import read_archive
+    from nso_archives import read_archive, collect_release_details
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -178,7 +177,10 @@ def make_detail(item):
               "reason": "The release spreadsheets retain their original headings. Select a sheet and columns to chart the source observations.",
               "spreadsheet_links": links, "pdf_links": pdf_count}
     for attachment_index, url in enumerate(links):
-        blob = fetch(url)
+        try:
+            blob = fetch(url)
+        except Exception as exc:
+            raise RuntimeError(f"Spreadsheet unavailable at {url}: {exc}") from exc
         digest = hashlib.sha256(blob).hexdigest()
         folder = DATA / release_id / f"{attachment_index + 1:02d}-{slug(Path(urllib.parse.urlparse(url).path).stem)}"
         converted = convert(blob, url, folder)
@@ -259,12 +261,18 @@ def main():
     new_items = [item for item in found if item["archive"] + "-" + hashlib.sha256(item["url"].encode()).hexdigest()[:12] not in known_ids]
     print(f"Scanned NSO archives: {len(found)} releases in five years; {len(new_items)} are new.", flush=True)
 
-    details = []
-    if new_items:
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            futures = [pool.submit(make_detail, item) for item in new_items]
-            for future in as_completed(futures):
-                details.append(future.result())
+    details, failures = collect_release_details(new_items, make_detail)
+    for failure in failures:
+        print(f"::warning::{failure}", flush=True)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write("## NSO monthly release refresh\n\n")
+            stream.write(f"Scanned {len(found)} release pages; collected {len(details)} complete new releases.\n\n")
+            for failure in failures:
+                stream.write(f"- Warning: {failure}\n")
+            if failures:
+                stream.write("\nExisting downloads are retained. Skipped releases will be retried on the next run.\n")
     new_by_id = {detail["id"]: detail for detail in details}
     for detail in details:
         write_json(WEB / detail["chart_file"], detail)

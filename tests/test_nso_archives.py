@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from scripts.nso_archives import ArchiveUnavailable, parse_archive, read_archive
+from scripts.nso_archives import ArchiveUnavailable, collect_release_details, parse_archive, read_archive
 
 
 URL = "https://www.nso.gov.vn/en/monthly-report/"
@@ -16,6 +16,22 @@ def card(url=RELEASE, issued="03/11/2026"):
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_incomplete_release_is_not_marked_collected_and_will_be_retried(self):
+        items = [{"url": "https://example.test/broken"}, {"url": "https://example.test/healthy"}]
+
+        def make_detail(item):
+            if item["url"].endswith("broken"):
+                raise OSError("Attachment 404")
+            return {**item, "id": "healthy-release"}
+
+        details, failures = collect_release_details(items, make_detail)
+        self.assertEqual([item["id"] for item in details], ["healthy-release"])
+        self.assertEqual(len(failures), 1)
+        self.assertIn(items[0]["url"], failures[0])
+        known_urls = {item["url"] for item in details}
+        retry_items = [item for item in items if item["url"] not in known_urls]
+        self.assertEqual(retry_items, [items[0]])
+
     def parse(self, raw):
         return parse_archive(raw, URL, "monthly-report", "Reports")[0]
 
