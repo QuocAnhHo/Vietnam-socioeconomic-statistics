@@ -1,4 +1,7 @@
 import unittest
+import json
+import tempfile
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -8,6 +11,67 @@ from scripts.update_latest_headlines import parse_homepage_key_indicators, parse
 
 
 class HeadlineParserTests(unittest.TestCase):
+    def test_older_observation_cannot_replace_current_published_value(self):
+        item = {"value": 500, "period": "January–October 2026", "yoy": 20}
+        before = item.copy()
+        self.assertFalse(update_latest_headlines.apply(item, "exports", {"value": 400, "period": "January–August 2026"}, "source"))
+        self.assertEqual(item, before)
+
+    def test_new_trade_period_does_not_inherit_old_yoy(self):
+        item = {"value": 400, "period": "January–August 2026", "yoy": 20}
+        update_latest_headlines.apply(item, "exports", {"value": 500, "period": "January–October 2026"}, "source")
+        self.assertNotIn("yoy", item)
+
+    def test_partial_source_outage_updates_healthy_source_and_retains_other_values(self):
+        original = {"checked": "2026-12-01", "items": [
+            {"id": "fdi", "value": 17.25, "period": "January–August 2026"},
+            {"id": "cpi", "value": 104.57, "period": "October 2026"},
+        ]}
+        release = {"archive": "cpi", "title": "Consumer Price Index in November 2026", "url": "https://example.test/cpi", "date": "2026-12-03"}
+
+        def archive(slug, _start):
+            if slug == "monthly-report":
+                raise ValueError("temporary empty archive")
+            return [release] if slug == "cpi" else []
+
+        with tempfile.TemporaryDirectory() as temp:
+            snapshot = Path(temp) / "headlines.json"
+            snapshot.write_text(json.dumps(original), encoding="utf-8")
+            with patch.object(update_latest_headlines, "HEADLINES", snapshot), \
+                    patch.object(update_latest_headlines, "archive", side_effect=archive), \
+                    patch.object(update_latest_headlines, "article_text", return_value="The Consumer Price Index (CPI) in November increased by 3.14% year on year."), \
+                    patch.object(update_latest_headlines, "fetch", side_effect=OSError("homepage offline")):
+                update_latest_headlines.main()
+            result = json.loads(snapshot.read_text(encoding="utf-8"))
+            self.assertEqual(result["items"][0], original["items"][0])
+            self.assertEqual(result["items"][1]["value"], 103.14)
+
+    def test_total_outage_leaves_published_snapshot_byte_identical(self):
+        with tempfile.TemporaryDirectory() as temp:
+            snapshot = Path(temp) / "headlines.json"
+            original = '{"checked":"2026-12-01","items":[]}\n'
+            snapshot.write_text(original, encoding="utf-8")
+            with patch.object(update_latest_headlines, "HEADLINES", snapshot), \
+                    patch.object(update_latest_headlines, "archive", side_effect=ValueError("offline")), \
+                    patch.object(update_latest_headlines, "fetch", side_effect=OSError("offline")):
+                with self.assertRaisesRegex(RuntimeError, "No verified NSO observations"):
+                    update_latest_headlines.main()
+            self.assertEqual(snapshot.read_text(encoding="utf-8"), original)
+
+    def test_one_broken_trade_attachment_does_not_block_the_other(self):
+        release = {"url": "https://example.test/trade", "title": "Trade in 2026"}
+        links = ["https://example.test/E01_2026.xlsx", "https://example.test/E02_2026.xlsx"]
+        rows = [["Preliminary Imports of goods In 2026"], ["Total", "453714591.757"]]
+        module = SimpleNamespace(convert=lambda *_: [{"rows_data": rows}], release_links=lambda _: (links, []))
+        failures = []
+        with patch.dict("sys.modules", {"update_monthly_data": module}), \
+                patch.object(update_latest_headlines, "fetch", side_effect=[urllib.error.HTTPError(links[0], 404, "Not Found", {}, None), b"workbook"]):
+            metrics = update_latest_headlines.parse_trade_workbooks(release, failures)
+        self.assertIn("imports", metrics)
+        self.assertNotIn("exports", metrics)
+        self.assertEqual(len(failures), 1)
+        self.assertIn(links[0], failures[0])
+
     def test_homepage_key_indicators_parse_newer_month(self):
         homepage = """
         <h2>Key indicators</h2>

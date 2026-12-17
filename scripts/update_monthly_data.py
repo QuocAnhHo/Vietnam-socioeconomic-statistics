@@ -23,6 +23,12 @@ from openpyxl import load_workbook
 import xlrd
 from python_calamine import CalamineWorkbook
 
+if __package__:
+    from .nso_archives import read_archive
+else:
+    from nso_archives import read_archive
+
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "public"
 WEB = OUT / "webdata"
@@ -67,34 +73,7 @@ def csv_value(value):
 
 
 def archive(archive_slug, start):
-    rows = []
-    page = 1
-    while page <= 30:
-        url = f"https://www.nso.gov.vn/en/{archive_slug}/" + (f"?paged={page}" if page > 1 else "")
-        text = fetch(url).decode("utf-8", errors="replace")
-        entries = re.findall(
-            r'<a\s+href=["\']([^"\']+)["\'][^>]*>\s*(?:</p>\s*)?<section class="item">(.*?)</section>',
-            text,
-            re.S | re.I,
-        )
-        if not entries:
-            raise ValueError(f"NSO archive format changed or returned no entries: {url}")
-        dates = []
-        for link, body in entries:
-            title = re.search(r"<h3[^>]*>(.*?)</h3>", body, re.S | re.I)
-            date = re.search(r"Date of issue:\s*(\d{2})/(\d{2})/(\d{4})", body, re.I)
-            if not title or not date:
-                raise ValueError(f"Missing NSO release title/date at {link}")
-            day, month, year = date.groups()
-            issued = f"{year}-{month}-{day}"
-            dates.append(issued)
-            if issued >= start:
-                rows.append({"title": clean(title.group(1)), "date": issued, "url": html.unescape(link),
-                             "category": ARCHIVES[archive_slug], "archive": archive_slug})
-        if min(dates) < start or not re.search(r"[?&]paged=" + str(page + 1) + r"\b", html.unescape(text)):
-            break
-        page += 1
-    return rows
+    return read_archive(archive_slug, start, fetch, ARCHIVES[archive_slug])
 
 
 def release_links(url):

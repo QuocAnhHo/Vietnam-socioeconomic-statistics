@@ -16,6 +16,12 @@ import time
 import urllib.parse
 import urllib.request
 
+if __package__:
+    from .nso_archives import read_archive
+else:
+    from nso_archives import read_archive
+
+
 ARCHIVES = {
     "monthly-report": "Socio-economic reports",
     "cpi": "CPI, gold & USD indexes",
@@ -50,34 +56,7 @@ def clean(value):
 
 
 def archive(archive_slug, start):
-    rows = []
-    page = 1
-    while page <= 15:
-        url = f"https://www.nso.gov.vn/en/{archive_slug}/" + (f"?paged={page}" if page > 1 else "")
-        raw = fetch(url).decode("utf-8", errors="replace")
-        entries = re.findall(
-            r'<a\s+href=["\']([^"\']+)["\'][^>]*>\s*(?:</p>\s*)?<section class="item">(.*?)</section>',
-            raw, re.S | re.I,
-        )
-        if not entries:
-            raise ValueError(f"NSO archive format changed or returned no entries: {url}")
-        dates = []
-        for link, body in entries:
-            title = re.search(r"<h3[^>]*>(.*?)</h3>", body, re.S | re.I)
-            issue = re.search(r"Date of issue:\s*(\d{2})/(\d{2})/(\d{4})", body, re.I)
-            if not title or not issue:
-                raise ValueError(f"Missing NSO release title/date at {link}")
-            day, month, year = issue.groups()
-            issued = f"{year}-{month}-{day}"
-            dates.append(issued)
-            if issued >= start:
-                rows.append({"title": clean(title.group(1)), "date": issued,
-                             "url": html.unescape(link), "category": ARCHIVES[archive_slug],
-                             "archive": archive_slug})
-        if min(dates) < start or not re.search(r"[?&]paged=" + str(page + 1) + r"\b", html.unescape(raw)):
-            break
-        page += 1
-    return rows
+    return read_archive(archive_slug, start, fetch, ARCHIVES[archive_slug])
 
 
 def article_text(url):
@@ -196,7 +175,7 @@ def period_rank(value):
     return (int(match.group(2)), MONTHS[match.group(1).lower()]) if match else (0, 0)
 
 
-def parse_trade_workbooks(release):
+def parse_trade_workbooks(release, failures=None):
     """Read the official E01/E02 monthly total rows (thousand USD)."""
     from update_monthly_data import convert, release_links
 
@@ -210,7 +189,15 @@ def parse_trade_workbooks(release):
             if not match:
                 continue
             metric = "exports" if match.group(1) == "1" else "imports"
-            converted = convert(fetch(url), url, Path(temp) / metric)
+            try:
+                converted = convert(fetch(url), url, Path(temp) / metric)
+            except Exception as exc:
+                message = f"Trade attachment unavailable at {url}: {exc}"
+                if failures is not None:
+                    failures.append(message)
+                else:
+                    print(f"Warning: {message}", file=sys.stderr)
+                continue
             for sheet in converted:
                 rows = sheet.get("rows_data", [])
                 observation = parse_trade_sheet(metric, rows, release["title"])
@@ -245,6 +232,10 @@ def parse_trade_sheet(metric, rows, fallback_title):
 def apply(item, metric, observation, url):
     if "value" not in observation:
         return False
+    previous_period = period_rank(item.get("period"))
+    observed_period = period_rank(observation.get("period"))
+    if observed_period != (0, 0) and previous_period != (0, 0) and observed_period < previous_period:
+        return False
     before = json.dumps({key: item.get(key) for key in ("value", "yoy", "period", "source_url", "basis", "unit")}, sort_keys=True)
     item["value"] = observation["value"]
     item["source_url"] = url
@@ -252,6 +243,9 @@ def apply(item, metric, observation, url):
         item["period"] = observation["period"]
     if observation.get("yoy") is not None:
         item["yoy"] = observation["yoy"]
+    elif observed_period > previous_period:
+        # A previous month's percentage cannot describe a newer trade total.
+        item.pop("yoy", None)
     if observation.get("basis"):
         item["basis"] = observation["basis"]
     if observation.get("unit"):
@@ -267,9 +261,16 @@ def main():
     old = json.loads(HEADLINES.read_text(encoding="utf-8"))
     by_id = {item["id"]: item for item in old["items"]}
     releases = []
+    failures = []
+    healthy = []
     start = (today - timedelta(days=400)).isoformat()
-    for archive_slug in ARCHIVES:
-        releases.extend(archive(archive_slug, start))
+    # IIP and retail headlines come from the homepage block, not the IIP archive.
+    for archive_slug in ("monthly-report", "cpi", "import-export"):
+        try:
+            releases.extend(archive(archive_slug, start))
+            healthy.append(archive_slug)
+        except Exception as exc:
+            failures.append(f"{archive_slug}: {exc}")
     releases.sort(key=lambda row: (row["date"], row["url"]), reverse=True)
 
     # Check recent monthly reports for quarterly observations and current
@@ -287,8 +288,14 @@ def main():
     seen_metrics = set()
     metric_dates = {}
     for release in checks:
-        text = article_text(release["url"])
-        for metric, observation in parse_metrics(release, text).items():
+        try:
+            metrics = parse_metrics(release, article_text(release["url"]))
+        except Exception as exc:
+            failures.append(f"Article {release['url']}: {exc}")
+            continue
+        for metric, observation in metrics.items():
+            if "value" not in observation:
+                continue
             if metric in seen_metrics:
                 continue
             seen_metrics.add(metric)
@@ -300,7 +307,14 @@ def main():
 
     # The monthly report archive can lag the homepage's monthly key-indicator
     # block. Prefer a newer month from that official block when available.
-    homepage_metrics = parse_homepage_key_indicators(fetch("https://www.nso.gov.vn/en/homepage/").decode("utf-8", errors="replace"))
+    try:
+        homepage_metrics = parse_homepage_key_indicators(fetch("https://www.nso.gov.vn/en/homepage/").decode("utf-8", errors="replace"))
+        if not homepage_metrics:
+            raise ValueError("No verified homepage key indicators found")
+        healthy.append("homepage")
+    except Exception as exc:
+        failures.append(f"Homepage: {exc}")
+        homepage_metrics = {}
     for metric, observation in homepage_metrics.items():
         item = by_id.get(metric)
         if item and period_rank(observation.get("period")) > period_rank(item.get("period")):
@@ -308,10 +322,18 @@ def main():
                 changed = True
                 parsed.add(metric)
 
+    trade_metrics = {}
     trade_releases = [row for row in releases if row["archive"] == "import-export"]
     if trade_releases:
         trade = trade_releases[0]
-        for metric, observation in parse_trade_workbooks(trade).items():
+        try:
+            trade_metrics = parse_trade_workbooks(trade, failures)
+            if not trade_metrics:
+                failures.append(f"No verified trade workbook observations at {trade['url']}")
+        except Exception as exc:
+            failures.append(f"Trade release {trade['url']}: {exc}")
+            trade_metrics = {}
+        for metric, observation in trade_metrics.items():
             if trade["date"] < metric_dates.get(metric, "0000-00-00"):
                 continue
             item = by_id.get(metric)
@@ -320,10 +342,22 @@ def main():
                 parsed.add(metric)
                 metric_dates[metric] = trade["date"]
 
-    # An archive fetch and at least one full article fetch must succeed before
-    # the checked date advances. This keeps the visible date meaningful.
-    if not checks:
-        raise RuntimeError("No NSO releases found in the daily lookback window")
+    # Keep partial source failures visible and never publish an unverified or
+    # empty snapshot when every observation check failed.
+    for failure in failures:
+        print(f"::warning::{failure}", file=sys.stderr)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write("## NSO headline refresh\n\n")
+            stream.write(f"Healthy sources: {', '.join(healthy) or 'none'}.\n\n")
+            stream.write(f"Updated indicators: {', '.join(sorted(parsed)) or 'none'}.\n\n")
+            for failure in failures:
+                stream.write(f"- Warning: {failure}\n")
+            if failures:
+                stream.write("\nUnavailable or unverified observations retain their last published values.\n")
+    if not seen_metrics and not homepage_metrics and not trade_metrics:
+        raise RuntimeError("No verified NSO observations found; published snapshot was not changed")
     if changed:
         old["checked"] = today.isoformat()
         HEADLINES.write_text(json.dumps(old, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -332,7 +366,8 @@ def main():
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"changed={str(changed).lower()}\n")
     print(json.dumps({"checked": old["checked"], "articles_checked": len(checks),
-                      "indicators_updated": sorted(parsed), "changed": changed}, ensure_ascii=False))
+                      "indicators_updated": sorted(parsed), "warnings": failures, "healthy_sources": healthy,
+                      "changed": changed}, ensure_ascii=False))
 
 
 if __name__ == "__main__":

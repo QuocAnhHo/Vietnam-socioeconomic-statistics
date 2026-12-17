@@ -8,6 +8,9 @@ on:
       - 'scripts/update_latest_headlines.py'
       - 'scripts/update_monthly_data.py'
       - 'scripts/requirements-monthly-update.txt'
+      - 'scripts/nso_archives.py'
+      - 'tests/test_nso_archives.py'
+      - 'tests/test_update_latest_headlines.py'
   schedule:
     - cron: '23 5 * * *'
       timezone: 'Asia/Ho_Chi_Minh'
@@ -37,6 +40,8 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: scripts/requirements-monthly-update.txt
+      - name: Test source parsing and failure recovery
+        run: python -m unittest tests.test_nso_archives tests.test_update_latest_headlines -v
       - name: Install spreadsheet readers
         run: python -m pip install -r scripts/requirements-monthly-update.txt
       - name: Check latest NSO releases and refresh verified indicators
