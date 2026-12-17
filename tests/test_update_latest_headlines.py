@@ -1,5 +1,6 @@
 import unittest
 import json
+import io
 import tempfile
 import urllib.error
 from pathlib import Path
@@ -38,6 +39,8 @@ class HeadlineParserTests(unittest.TestCase):
             snapshot = Path(temp) / "headlines.json"
             snapshot.write_text(json.dumps(original), encoding="utf-8")
             with patch.object(update_latest_headlines, "HEADLINES", snapshot), \
+                    patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": ""}), \
+                    patch("sys.stderr", new_callable=io.StringIO), patch("sys.stdout", new_callable=io.StringIO), \
                     patch.object(update_latest_headlines, "archive", side_effect=archive), \
                     patch.object(update_latest_headlines, "article_text", return_value="The Consumer Price Index (CPI) in November increased by 3.14% year on year."), \
                     patch.object(update_latest_headlines, "fetch", side_effect=OSError("homepage offline")):
@@ -52,6 +55,8 @@ class HeadlineParserTests(unittest.TestCase):
             original = '{"checked":"2026-12-01","items":[]}\n'
             snapshot.write_text(original, encoding="utf-8")
             with patch.object(update_latest_headlines, "HEADLINES", snapshot), \
+                    patch.dict("os.environ", {"GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": ""}), \
+                    patch("sys.stderr", new_callable=io.StringIO), patch("sys.stdout", new_callable=io.StringIO), \
                     patch.object(update_latest_headlines, "archive", side_effect=ValueError("offline")), \
                     patch.object(update_latest_headlines, "fetch", side_effect=OSError("offline")):
                 with self.assertRaisesRegex(RuntimeError, "No verified NSO observations"):

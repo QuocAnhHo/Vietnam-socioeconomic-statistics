@@ -24,6 +24,11 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(rows[0]["url"], RELEASE)
         self.assertEqual(rows[0]["date"], "2026-11-03")
 
+    def test_release_can_be_published_under_another_official_category(self):
+        # January 2026 is filed under /en/highlight/, including on archive page 2.
+        url = RELEASE.replace("/data-and-statistics/", "/highlight/")
+        self.assertEqual(self.parse(card(url=url))[0]["url"], url)
+
     def test_attributes_classes_nested_labels_and_inner_link(self):
         raw = f'''<div data-key="12" class='featured item compact'>
         <h2><a class="release" href="{RELEASE}"><span>October</span> report</a></h2>

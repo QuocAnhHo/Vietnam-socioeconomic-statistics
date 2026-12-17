@@ -32,7 +32,9 @@ class ArchiveParser(HTMLParser):
             link = urljoin(self.url, attrs["href"])
             self.links.append(link)
             parsed = urlparse(link)
-            if parsed.hostname in ("www.nso.gov.vn", "nso.gov.vn") and parsed.path.startswith("/en/data-and-statistics/"):
+            if (parsed.hostname in ("www.nso.gov.vn", "nso.gov.vn")
+                    and parsed.path.startswith("/en/")
+                    and re.search(r"/20\d{2}/\d{1,2}/[^/]+", parsed.path)):
                 self.last_release = link
                 if self.card:
                     self.card["url"] = link
