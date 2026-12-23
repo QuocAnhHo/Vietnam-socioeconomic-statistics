@@ -1,5 +1,5 @@
 {
-  "checked": "2026-12-14",
+  "checked": "2026-12-23",
   "items": [
     {
       "id": "population",
@@ -71,12 +71,12 @@
     {
       "id": "imports",
       "label": "Imports",
-      "value": 511.31,
+      "value": 572.49,
       "unit": "billion USD",
-      "period": "January–October 2026",
+      "period": "January–November 2026",
       "basis": "Goods, CIF valuation. Release dated 19 September 2026.",
-      "source_url": "https://www.nso.gov.vn/en/data-and-statistics/2026/11/report-socio-economic-performance-in-october-and-10-months-of-2026/",
-      "yoy": 35.3
+      "source_url": "https://www.nso.gov.vn/en/data-and-statistics/2026/12/report-socio-economic-performance-in-november-and-11-months-of-2026/",
+      "yoy": 39.5
     },
     {
       "id": "industrial_production",
